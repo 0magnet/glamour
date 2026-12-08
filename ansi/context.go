@@ -1,7 +1,9 @@
 package ansi
 
 import (
+	"fmt"
 	"html"
+	"io"
 	"strings"
 )
 
@@ -11,15 +13,40 @@ type RenderContext struct {
 
 	blockStack *BlockStack
 	table      *TableElement
+
+	// pendingImages holds graphics protocol sequences to be written after the
+	// current paragraph block has been fully rendered.
+	pendingImages *[]string
+
+	// graphicsCommands holds out-of-band graphics protocol sequences, i.e.
+	// commands that must be written to the terminal before the rendered
+	// document is displayed. These are not part of the rendered document and
+	// must be retrieved via [ANSIRenderer.GraphicsCommands] after rendering.
+	graphicsCommands *[]string
 }
 
 // NewRenderContext returns a new RenderContext.
 func NewRenderContext(options Options) RenderContext {
-	return RenderContext{
-		options:    options,
-		blockStack: &BlockStack{},
-		table:      &TableElement{},
+	if options.caches == nil {
+		// Each renderer gets its own set of image caches, which live and
+		// die with it: applications that render new documents with new
+		// renderers release the cached images along with them.
+		options.caches = newImageCaches()
 	}
+	return RenderContext{
+		options:          options,
+		blockStack:       &BlockStack{},
+		table:            &TableElement{},
+		pendingImages:    &[]string{},
+		graphicsCommands: &[]string{},
+	}
+}
+
+// imageCachesOf returns the renderer's image caches. It is nil only when a
+// RenderContext was constructed directly instead of via NewRenderContext;
+// the cache methods are nil-safe, so images are simply not cached then.
+func (ctx RenderContext) imageCachesOf() *imageCaches {
+	return ctx.options.caches
 }
 
 // SanitizeHTML sanitizes HTML content.
@@ -30,4 +57,15 @@ func (ctx RenderContext) SanitizeHTML(s string, trimSpaces bool) string {
 	}
 
 	return html.UnescapeString(s)
+}
+
+// flushPendingImages writes any pending graphics protocol sequences to w.
+func (ctx *RenderContext) flushPendingImages(w io.Writer) error {
+	for _, seq := range *ctx.pendingImages {
+		if _, err := io.WriteString(w, seq); err != nil {
+			return fmt.Errorf("glamour: error writing graphics sequence: %w", err)
+		}
+	}
+	*ctx.pendingImages = (*ctx.pendingImages)[:0]
+	return nil
 }
