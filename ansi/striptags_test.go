@@ -3,8 +3,8 @@ package ansi
 import "testing"
 
 // The expectations here are what bluemonday's StrictPolicy produced for the
-// same input, recorded when it was replaced: a differential harness ran both
-// over these cases and 400,000 generated ones and found no disagreement.
+// same input. The scanner was compared with it and with x/net/html on random
+// HTML as well, and differs only after a stray closing tag such as </object>.
 func TestStripTags(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"", ""},
@@ -70,6 +70,28 @@ func TestSanitizeHTML(t *testing.T) {
 	} {
 		if got := ctx.SanitizeHTML(tc.in, tc.trim); got != tc.want {
 			t.Errorf("SanitizeHTML(%q, %v) = %q, want %q", tc.in, tc.trim, got, tc.want)
+		}
+	}
+}
+
+func TestKeepImages(t *testing.T) {
+	for _, tc := range []struct {
+		in     string
+		breaks bool
+		want   string
+	}{
+		{`<p>a <img src="a.png" alt='x > y' width=3> b</p>`, false, `a <img src="a.png" alt="x &gt; y"> b`},
+		{`<IMG SRC=a&amp;b>`, false, `<img src="a&amp;b">`},
+		{`<img><img width=3>`, false, ``},
+		{`a<br class="x>y">b`, true, `a<br>b`},
+		{`a<br/>b`, false, `ab`},
+		{`5 < 6`, true, `5 &lt; 6`},
+		{`<object><img src=a></object>b`, true, `b`},
+		{`<script><img src=a></script>b`, true, `b`},
+		{`</object>a<object>b</object>c`, true, `ac`},
+	} {
+		if got := keepImages(tc.in, tc.breaks); got != tc.want {
+			t.Errorf("keepImages(%q, %v) = %q, want %q", tc.in, tc.breaks, got, tc.want)
 		}
 	}
 }
