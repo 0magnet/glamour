@@ -3,22 +3,19 @@
 A fork of [charmbracelet/glamour](https://github.com/charmbracelet/glamour),
 whose upstream module path is now `charm.land/glamour/v2`.
 
-## Branches
+Other repos import the `0magnet` branch. It has the module path
+`github.com/0magnet/glamour`, and upstream releases are merged into it.
+The `no-bluemonday` branch was offered upstream as
+[#607](https://github.com/charmbracelet/glamour/pull/607), which is closed.
 
-| branch | module path | what it is |
-| --- | --- | --- |
-| `upstream` | `charm.land/glamour/v2` | an exact mirror of upstream's default branch, never modified |
-| `main` | `github.com/0magnet/glamour` | what other repos import: every fix below, plus the module rename |
-| `no-bluemonday` | `charm.land/glamour/v2` | one fix, based on `upstream`, shaped for a pull request |
+## Differences from upstream
 
-A fix lands on its own branch off `upstream` first, so it can be offered
-upstream unchanged, and is then merged into `main`. `main` differs from the sum
-of those branches only by the module path.
-
-## Fixes carried here
-
-- **`no-bluemonday`** — `ansi.RenderContext` used a bluemonday `StrictPolicy`
-  for a single call, which is a tag stripper wearing a sanitiser's clothes. It
-  was the only use of bluemonday, and brought `golang.org/x/net/html` and five
-  `golang.org/x/text` packages with it. `ansi/striptags.go` replaces it, checked
-  against the policy it replaces over 400,000 generated inputs.
+- **No bluemonday.** `ansi/striptags.go` removes HTML tags and finds images and
+  line breaks. It was compared with bluemonday and `golang.org/x/net/html` on
+  random HTML. It differs only after a stray closing tag such as `</object>`,
+  where bluemonday hides text that follows.
+- **No remote or SVG images in js builds.** They are shown as links. The HTTP
+  client, the SVG renderer and its fonts add 10 MB to a browser program.
+  `ansi/image_js.go` stands in for `ansi/image_http.go` and `ansi/svg.go`.
+  `downloadImage` and its test are moved out of `ansi/image.go` and
+  `ansi/image_test.go`, so upstream changes to them have to be carried over.
