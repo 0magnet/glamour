@@ -3,7 +3,6 @@ package ansi
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -16,14 +15,12 @@ import (
 	_ "image/png"
 	"io"
 	"math"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/ansi/kitty"
@@ -35,16 +32,6 @@ const (
 	// relative to its width. Used to calculate the display height of an image
 	// when its width is constrained to the available width.
 	approxTerminalCellAspect = 0.5
-
-	// httpClientTimeout is the timeout used for fetching remote images. It is
-	// kept low because fetching happens synchronously while rendering.
-	httpClientTimeout = 10 * time.Second
-
-	// maxRemoteImageBytes is the maximum size of a remote image download.
-	// Larger downloads are rejected, so a huge image cannot exhaust memory
-	// or block rendering for minutes, and neither can a server that lies
-	// about its content type.
-	maxRemoteImageBytes = 32 << 20 // 32 MiB
 
 	// cellPixelWidth and cellPixelHeight are the assumed physical pixel
 	// dimensions of a terminal cell, used to convert terminal cells to
@@ -61,10 +48,6 @@ const (
 // the maximum number of pixels of images that are decoded and displayed.
 // Decoding larger images can exhaust memory, so they are skipped instead.
 const DefaultMaxImagePixels = 100_000_000 // 100 megapixels
-
-var httpClient = &http.Client{
-	Timeout: httpClientTimeout,
-}
 
 // errRemoteImagesDisabled is wrapped into the error returned when an image
 // is not loaded because loading remote images is disabled (see
@@ -834,37 +817,6 @@ func fetchRemoteImage(ctx RenderContext, url string) ([]byte, error) {
 	return cachedImage(ctx, imageCacheKey{kind: cachedData, url: url}, func() ([]byte, error) {
 		return downloadImage(url)
 	})
-}
-
-func downloadImage(url string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
-	if err != nil {
-		return nil, fmt.Errorf("glamour: error creating request: %w", err)
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("glamour: error fetching image: %w", err)
-	}
-	defer resp.Body.Close() //nolint:errcheck
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("glamour: unexpected status code %d fetching image", resp.StatusCode)
-	}
-	if resp.ContentLength > maxRemoteImageBytes {
-		return nil, fmt.Errorf("glamour: remote image is too large (%d bytes, limit is %d)", resp.ContentLength, maxRemoteImageBytes)
-	}
-
-	// Read the body into a buffer so we can inspect the content type.
-	// The limit keeps a huge image, or a server that never stops
-	// sending, from exhausting memory.
-	buf, err := io.ReadAll(io.LimitReader(resp.Body, maxRemoteImageBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("glamour: error reading image body: %w", err)
-	}
-	if len(buf) > maxRemoteImageBytes {
-		return nil, fmt.Errorf("glamour: remote image exceeds %d bytes", maxRemoteImageBytes)
-	}
-
-	return buf, nil
 }
 
 // localImagePath returns the local file path for the given URL, which can be
