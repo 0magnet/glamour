@@ -7,9 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
-	"strconv"
 )
 
 func TestRemoteImageSizeLimit(t *testing.T) {
